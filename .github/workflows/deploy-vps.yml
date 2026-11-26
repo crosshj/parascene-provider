@@ -1,0 +1,32 @@
+name: Deploy provider to VPS
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-provider
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy provider
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Deploy to VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          PARASCENE_API_KEY: ${{ secrets.PARASCENE_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          FLUX_API_KEY: ${{ secrets.FLUX_API_KEY }}
+          RETRO_DIFFUSION_API_KEY: ${{ secrets.RETRO_DIFFUSION_API_KEY }}
+          PIXEL_LAB_API_KEY: ${{ secrets.PIXEL_LAB_API_KEY }}
+          REPLICATE_API_TOKEN: ${{ secrets.REPLICATE_API_TOKEN }}
+        run: bash scripts/deploy-vps.sh

@@ -4,6 +4,7 @@
 	"type": "module",
 	"private": true,
 	"scripts": {
+		"start": "node server.js",
 		"watch": "vercel dev",
 		"test": "NODE_OPTIONS=--experimental-vm-modules jest",
 		"vercel": "vercel"
