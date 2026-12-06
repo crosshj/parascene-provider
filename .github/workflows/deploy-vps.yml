@@ -29,4 +29,5 @@ jobs:
           RETRO_DIFFUSION_API_KEY: ${{ secrets.RETRO_DIFFUSION_API_KEY }}
           PIXEL_LAB_API_KEY: ${{ secrets.PIXEL_LAB_API_KEY }}
           REPLICATE_API_TOKEN: ${{ secrets.REPLICATE_API_TOKEN }}
+          FAL_KEY: ${{ secrets.FAL_KEY }}
         run: bash scripts/deploy-vps.sh

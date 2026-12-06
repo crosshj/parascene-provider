@@ -625,6 +625,50 @@ const generationMethods = {
 			},
 		},
 	},
+	seedream5Pro: {
+		catalogOnly: true,
+		name: 'Seedream 5 Pro',
+		description: 'ByteDance Seedream 5.0 Pro on Replicate, at 1K. Parascene prices this by plan.',
+		intent: 'image_generate',
+		credits: 60,
+		fields: {
+			prompt: { label: 'Prompt', type: 'text', required: true },
+			aspect_ratio: {
+				label: 'Aspect Ratio',
+				type: 'select',
+				required: false,
+				default: '1:1',
+				options: ASPECT_RATIO_OPTIONS.map((value) => ({ label: value, value })),
+			},
+			input_images: {
+				label: 'Input Images',
+				type: 'image_url_array',
+				required: false,
+			},
+		},
+	},
+	seedream55: {
+		catalogOnly: true,
+		name: 'Seedream 5.5',
+		description: 'ByteDance Seedream 5.5 on fal, at about 1536 on the long side. Parascene prices this by plan and reference images.',
+		intent: 'image_generate',
+		credits: 12,
+		fields: {
+			prompt: { label: 'Prompt', type: 'text', required: true },
+			aspect_ratio: {
+				label: 'Aspect Ratio',
+				type: 'select',
+				required: false,
+				default: '1:1',
+				options: ASPECT_RATIO_OPTIONS.map((value) => ({ label: value, value })),
+			},
+			input_images: {
+				label: 'Input Images',
+				type: 'image_url_array',
+				required: false,
+			},
+		},
+	},
 	replicateVoiceTrain: {
 		name: 'Replicate Voice Train',
 		description:

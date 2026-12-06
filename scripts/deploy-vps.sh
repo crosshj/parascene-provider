@@ -34,6 +34,7 @@ write_env_file() {
 			"RETRO_DIFFUSION_API_KEY=${RETRO_DIFFUSION_API_KEY:-}" \
 			"PIXEL_LAB_API_KEY=${PIXEL_LAB_API_KEY:-}" \
 			"REPLICATE_API_TOKEN=${REPLICATE_API_TOKEN:-}" \
+			"FAL_KEY=${FAL_KEY:-}" \
 			> "$dest"
 	fi
 	chmod 600 "$dest"

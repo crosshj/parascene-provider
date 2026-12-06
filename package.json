@@ -10,6 +10,7 @@
 		"vercel": "vercel"
 	},
 	"dependencies": {
+		"@fal-ai/client": "^1.11.0",
 		"dotenv": "^16.4.5",
 		"jimp": "^0.22.10",
 		"lamejs": "^1.2.1",
