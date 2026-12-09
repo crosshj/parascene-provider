@@ -9,6 +9,7 @@ import {
 	resolveAspectRatioPlan,
 } from '../config/generationMethods.js';
 import { fitImageToAspectRatio, dimensionsForAspectRatioLongEdge } from '../lib/aspectRatio.js';
+import { planHappyWan, planNanoBanana3, planSeedance25 } from '../lib/replicateModelPlans.js';
 import { log, fetchImageBuffer } from './utils.js';
 
 const REPLICATE_MODEL_REF_RE = /^([^/]+)\/([^/:]+)(?::(.+))?$/;
@@ -448,61 +449,85 @@ export async function generateReplicateImage(args = {}) {
 	};
 }
 
+function withCredits(result, credits) {
+	return typeof credits === 'number' ? { ...result, credits } : result;
+}
+
 /**
- * Run a Replicate video model and return the video as a buffer.
- * Args: model (optional, defaults to wan-video/wan-2.2-i2v-fast), prompt (required), image (required).
- *
- * @param {object} args - model?, prompt, image
- * @returns {Promise<{ videoBuffer: Buffer }>}
+ * Start or poll a Replicate video prediction.
+ * buildInput runs only when a new prediction starts, and again on poll when it can
+ * restate the credit count. A poll whose args no longer plan does not fail the job.
  */
-export async function generateReplicateVideo(args = {}) {
-	const { _async, job_id, prediction_id, ...rest } = args || {};
-
-	const rawModel = rest.model ?? 'wan-video/wan-2.2-i2v-fast';
-	const model = rawModel.toString().trim() || 'wan-video/wan-2.2-i2v-fast';
-	const prompt = (rest.prompt ?? '').toString().trim();
-	const image = (rest.image ?? '').toString().trim();
-
+async function runReplicateVideoJob(args, buildInput) {
+	const { _async, job_id, prediction_id } = args || {};
 	const token = process.env.REPLICATE_API_TOKEN;
 	if (!token || typeof token !== 'string') {
 		throw new Error('REPLICATE_API_TOKEN is not set');
 	}
-
 	const replicate = new Replicate({ auth: token });
-	const ref = resolveSelectModel('replicateVideo', model);
+	const creditsIfPlanned = () => {
+		try {
+			return buildInput(args)?.credits;
+		} catch {
+			return undefined;
+		}
+	};
 
-	// Async mode: act as a thin proxy around Replicate predictions API.
 	if (_async) {
-		// Poll existing job (client-facing job_id, internally a Replicate prediction id)
 		const existingId = job_id || prediction_id;
 		if (existingId) {
 			const id = existingId.toString().trim();
 			const prediction = await replicate.predictions.get(id);
-
-			// If the async job has completed successfully, download and return the video buffer.
-			// Replicate video predictions may return a single URL string or an array; getFirstImageUrl
-			// normalizes either shape.
+			const credits = creditsIfPlanned();
 			if (prediction && prediction.status === 'succeeded' && prediction.output != null) {
 				const videoUrl = getFirstImageUrl(prediction.output);
 				const { buffer } = await fetchImageBuffer(videoUrl);
-				return {
-					videoBuffer: buffer,
-					job_id: id,
-				};
+				return withCredits({ videoBuffer: buffer, job_id: id }, credits);
 			}
-
-			return {
+			return withCredits({
 				async: true,
 				status: prediction?.status ?? 'unknown',
 				job_id: id,
-			};
+			}, credits);
 		}
+	}
 
-		// Start a new prediction (no blocking)
-		if (!prompt) throw new Error('Replicate video prompt is required');
-		if (!image) throw new Error('Replicate video image is required');
+	const planned = buildInput(args);
+	const ref = planned.model;
+	const input = planned.input;
+	if (_async) {
+		log('Replicate video prediction.create (async)', {
+			model: ref,
+			inputKeys: Object.keys(input || {}),
+		});
+		const prediction = await replicate.predictions.create(replicatePredictionBody(ref, input));
+		return withCredits({
+			async: true,
+			status: prediction?.status ?? 'starting',
+			job_id: prediction.id,
+		}, planned.credits);
+	}
 
-		const input = {
+	log('Replicate video run (sync)', {
+		model: ref,
+		inputKeys: Object.keys(input || {}),
+	});
+	const output = await replicate.run(ref, { input });
+	const videoUrl = getFirstImageUrl(output);
+	const { buffer } = await fetchImageBuffer(videoUrl);
+	return withCredits({ videoBuffer: buffer }, planned.credits);
+}
+
+function wanVideoInput(args = {}) {
+	const rawModel = args.model ?? 'wan-video/wan-2.2-i2v-fast';
+	const model = rawModel.toString().trim() || 'wan-video/wan-2.2-i2v-fast';
+	const prompt = (args.prompt ?? '').toString().trim();
+	const image = (args.image ?? '').toString().trim();
+	if (!prompt) throw new Error('Replicate video prompt is required');
+	if (!image) throw new Error('Replicate video image is required');
+	return {
+		model: resolveSelectModel('replicateVideo', model),
+		input: {
 			image,
 			last_image: image,
 			prompt,
@@ -515,54 +540,44 @@ export async function generateReplicateVideo(args = {}) {
 			lora_scale_transformer: 1,
 			lora_scale_transformer_2: 1,
 			disable_safety_checker: true,
-		};
-
-		log('Replicate video prediction.create (async)', {
-			model,
-			inputKeys: Object.keys(input || {}),
-		});
-
-		const prediction = await replicate.predictions.create(
-			replicatePredictionBody(ref, input)
-		);
-
-		return {
-			async: true,
-			status: prediction?.status ?? 'starting',
-			job_id: prediction.id,
-		};
-	}
-
-	// Synchronous mode: block until video is ready and return buffer.
-	if (!prompt) throw new Error('Replicate video prompt is required');
-	if (!image) throw new Error('Replicate video image is required');
-
-	const input = {
-		image,
-		last_image: image,
-		prompt,
-		go_fast: true,
-		num_frames: 97,
-		resolution: '480p',
-		sample_shift: 12,
-		frames_per_second: 16,
-		interpolate_output: false,
-		lora_scale_transformer: 1,
-		lora_scale_transformer_2: 1,
-		disable_safety_checker: true,
+		},
 	};
+}
 
-	log('Replicate video run (sync)', {
-		model,
-		inputKeys: Object.keys(input || {}),
+/**
+ * Run a Replicate video model and return the video as a buffer.
+ * Args: model (optional, defaults to wan-video/wan-2.2-i2v-fast), prompt (required), image (required).
+ */
+export async function generateReplicateVideo(args = {}) {
+	return runReplicateVideoJob(args, wanVideoInput);
+}
+
+export async function generateHappyWan(args = {}) {
+	return runReplicateVideoJob(args, planHappyWan);
+}
+
+export async function generateSeedance25(args = {}) {
+	return runReplicateVideoJob(args, planSeedance25);
+}
+
+export async function generateNanoBanana3(args = {}) {
+	const planned = planNanoBanana3(args);
+	const token = process.env.REPLICATE_API_TOKEN;
+	if (!token || typeof token !== 'string') throw new Error('REPLICATE_API_TOKEN is not set');
+	const replicate = new Replicate({ auth: token });
+	log('Nano Banana 3', {
+		resolution: planned.input.resolution,
+		aspect_ratio: planned.input.aspect_ratio,
+		images: planned.input.image_input?.length || 0,
 	});
-
-	const output = await replicate.run(ref, { input });
-
-	const videoUrl = getFirstImageUrl(output);
-	const { buffer } = await fetchImageBuffer(videoUrl);
-
+	const output = await replicate.run(planned.model, { input: planned.input });
+	const imageUrl = getFirstImageUrl(output);
+	const { buffer } = await fetchImageBuffer(imageUrl);
+	const outBuffer = await sharp(buffer).png().toBuffer();
+	const meta = await sharp(outBuffer).metadata();
 	return {
-		videoBuffer: buffer,
+		buffer: outBuffer,
+		width: typeof meta.width === 'number' ? meta.width : 1024,
+		height: typeof meta.height === 'number' ? meta.height : 1024,
 	};
 }

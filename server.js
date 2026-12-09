@@ -93,8 +93,8 @@ const server = http.createServer(async (req, res) => {
 	}
 });
 
-server.requestTimeout = 180_000;
-server.headersTimeout = 185_000;
+server.requestTimeout = 660_000;
+server.headersTimeout = 665_000;
 server.listen(port, '0.0.0.0', () => {
 	console.log(`provider listening on ${port}`);
 	if (!process.env.PARASCENE_API_KEY) {

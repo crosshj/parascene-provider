@@ -213,7 +213,11 @@ export default async function handler(req, res) {
 				_async: isAsyncCapable && isAsyncRequested,
 			});
 			const credits =
-				typeof methodDef.credits === 'number' ? methodDef.credits : 0;
+				typeof result?.credits === 'number'
+					? result.credits
+					: typeof methodDef.credits === 'number'
+						? methodDef.credits
+						: 0;
 
 			// 1) Video response: presence of videoBuffer
 			if (result && result.videoBuffer) {
