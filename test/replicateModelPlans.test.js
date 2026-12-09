@@ -12,8 +12,10 @@ describe('happywan request plan', () => {
 		});
 		expect(planned.input.first_frame_image).toBeUndefined();
 		expect(planned.credits).toBe(25);
-		expect(planHappyWan({ prompt: 'a fox', resolution: '720p', duration_seconds: 10 }).credits).toBe(90);
-		expect(planHappyWan({ prompt: 'a fox', resolution: '1080p', duration_seconds: 45 }).credits).toBe(810);
+		const longer = planHappyWan({ prompt: 'a fox', resolution: '1080p', duration_seconds: 12, aspect_ratio: '16:9' });
+		expect(longer.input.resolution).toBe('480p');
+		expect(longer.input.aspect_ratio).toBe('16:9');
+		expect(longer.credits).toBe(60);
 	});
 
 	test('a start image is the first frame and the ratio follows that image', () => {
@@ -32,12 +34,14 @@ describe('happywan request plan', () => {
 		expect(planHappyWan({ prompt: 'a fox', aspect_ratio: '4:5' }).input.aspect_ratio).toBe('3:4');
 	});
 
-	test('refuses model-chosen length, reference video, and an unpriced resolution', () => {
-		expect(() => planHappyWan({ prompt: 'a fox', duration_seconds: -1 })).toThrow(/between 2 and 45/);
-		expect(() => planHappyWan({ prompt: 'a fox', duration_seconds: 1 })).toThrow(/between 2 and 45/);
+	test('refuses model-chosen length and reference video, and stays at 480p', () => {
+		expect(() => planHappyWan({ prompt: 'a fox', duration_seconds: -1 })).toThrow(/between 2 and 15/);
+		expect(() => planHappyWan({ prompt: 'a fox', duration_seconds: 1 })).toThrow(/between 2 and 15/);
+		expect(() => planHappyWan({ prompt: 'a fox', duration_seconds: 16 })).toThrow(/between 2 and 15/);
+		expect(planHappyWan({ prompt: 'a fox', duration_seconds: 15 }).input.duration).toBe(15);
 		expect(planHappyWan({ prompt: 'a fox', duration_seconds: 1.2 }).input.duration).toBe(2);
 		expect(planHappyWan({ prompt: 'a fox', duration_seconds: 1.2 }).credits).toBe(10);
-		expect(() => planHappyWan({ prompt: 'a fox', resolution: '4k' })).toThrow(/480p, 720p, 1080p/);
+		expect(planHappyWan({ prompt: 'a fox', resolution: '4k' }).input.resolution).toBe('480p');
 		expect(() => planHappyWan({
 			prompt: 'a fox',
 			reference_videos: ['https://example.com/clip.mp4'],
@@ -57,7 +61,9 @@ describe('seedance 2.5 request plan', () => {
 			output_format: 'mp4',
 		});
 		expect(planned.credits).toBe(45);
-		expect(planSeedance25({ prompt: 'a fox', resolution: '720p', duration_seconds: 4 }).credits).toBe(84);
+		const requested = planSeedance25({ prompt: 'a fox', resolution: '720p', duration_seconds: 4 });
+		expect(requested.input.resolution).toBe('480p');
+		expect(requested.credits).toBe(36);
 	});
 
 	test('a start image stays on the no-video-input rate', () => {
@@ -72,11 +78,13 @@ describe('seedance 2.5 request plan', () => {
 		expect(planned.credits).toBe(45);
 	});
 
-	test('refuses video input and 4k, which Replicate bills much higher', () => {
-		expect(() => planSeedance25({ prompt: 'a fox', resolution: '4k' })).toThrow(/480p, 720p/);
-		expect(() => planSeedance25({ prompt: 'a fox', resolution: '1080p' })).toThrow(/480p, 720p/);
-		expect(() => planSeedance25({ prompt: 'a fox', duration_seconds: 3 })).toThrow(/between 4 and 30/);
-		expect(() => planSeedance25({ prompt: 'a fox', duration_seconds: -1 })).toThrow(/between 4 and 30/);
+	test('refuses video input and keeps 4k requests at 480p', () => {
+		expect(planSeedance25({ prompt: 'a fox', resolution: '4k' }).input.resolution).toBe('480p');
+		expect(planSeedance25({ prompt: 'a fox', resolution: '1080p' }).input.resolution).toBe('480p');
+		expect(() => planSeedance25({ prompt: 'a fox', duration_seconds: 3 })).toThrow(/between 4 and 15/);
+		expect(() => planSeedance25({ prompt: 'a fox', duration_seconds: -1 })).toThrow(/between 4 and 15/);
+		expect(() => planSeedance25({ prompt: 'a fox', duration_seconds: 16 })).toThrow(/between 4 and 15/);
+		expect(planSeedance25({ prompt: 'a fox', duration_seconds: 15 }).input.duration).toBe(15);
 		expect(() => planSeedance25({
 			prompt: 'a fox',
 			input_video_urls: ['https://example.com/clip.mp4'],
@@ -98,21 +106,21 @@ describe('nano banana 3 request plan', () => {
 		});
 	});
 
-	test('passes reference images through and honors an explicit resolution', () => {
+	test('passes reference images through and stays at 1K', () => {
 		const planned = planNanoBanana3({
 			prompt: 'keep the fox',
 			resolution: '8K',
 			input_images: ['https://example.com/a.png', { url: 'https://example.com/b.png' }],
 		});
-		expect(planned.input.resolution).toBe('8K');
+		expect(planned.input.resolution).toBe('1K');
 		expect(planned.input.image_input).toEqual([
 			'https://example.com/a.png',
 			'https://example.com/b.png',
 		]);
 	});
 
-	test('refuses a resolution that is not in the price table', () => {
-		expect(() => planNanoBanana3({ prompt: 'a fox', resolution: '512' })).toThrow(/1K, 2K, 4K, 8K/);
+	test('a requested resolution cannot leave 1K', () => {
+		expect(planNanoBanana3({ prompt: 'a fox', resolution: '512' }).input.resolution).toBe('1K');
 		const images = Array.from({ length: 15 }, (_, index) => `https://example.com/${index}.png`);
 		expect(() => planNanoBanana3({ prompt: 'a fox', input_images: images })).toThrow(/14 reference/);
 	});

@@ -652,24 +652,13 @@ const generationMethods = {
 		founderOnly: true,
 		name: 'HappyWan',
 		description:
-			'Alibaba HappyWan on Replicate. Founders only. Per output second: 480p $0.05 (5 credits), 720p $0.10 (9), 1080p $0.20 (18). Defaults to 5s at 480p. Reference video is refused because Replicate bills those seconds too.',
+			'Alibaba HappyWan on Replicate, fixed at 480p, up to 15 seconds. Founders only. $0.05 per second, 5 credits. Reference video is refused because Replicate bills those seconds too.',
 		intent: 'video_generate',
 		credits: 25,
 		async: true,
 		fields: {
 			prompt: { label: 'Prompt', type: 'text', required: true },
 			image: { label: 'Start image', type: 'image_url', required: false },
-			resolution: {
-				label: 'Resolution',
-				type: 'select',
-				required: false,
-				default: '480p',
-				options: [
-					{ label: '480p', value: '480p' },
-					{ label: '720p', value: '720p' },
-					{ label: '1080p', value: '1080p' },
-				],
-			},
 			duration_seconds: { label: 'Duration (seconds)', type: 'number', required: false, default: 5 },
 			aspect_ratio: {
 				label: 'Aspect Ratio',
@@ -686,23 +675,13 @@ const generationMethods = {
 		founderOnly: true,
 		name: 'Seedance 2.5',
 		description:
-			'ByteDance Seedance 2.5 on Replicate, without video input. Founders only. 480p is $0.1028/s (9 credits) and 720p is $0.2312/s (21). 4K and reference video are refused.',
+			'ByteDance Seedance 2.5 on Replicate, fixed at 480p, up to 15 seconds, with no video input. Founders only. $0.1028 per second, 9 credits.',
 		intent: 'video_generate',
 		credits: 45,
 		async: true,
 		fields: {
 			prompt: { label: 'Prompt', type: 'text', required: true },
 			image: { label: 'Start image', type: 'image_url', required: false },
-			resolution: {
-				label: 'Resolution',
-				type: 'select',
-				required: false,
-				default: '480p',
-				options: [
-					{ label: '480p', value: '480p' },
-					{ label: '720p', value: '720p' },
-				],
-			},
 			duration_seconds: { label: 'Duration (seconds)', type: 'number', required: false, default: 5 },
 			aspect_ratio: {
 				label: 'Aspect Ratio',
@@ -718,7 +697,7 @@ const generationMethods = {
 		catalogOnly: true,
 		name: 'Nano Banana 3',
 		description:
-			'Google Nano Banana 3 on Replicate. 1K $0.0336 is 60 credits (9 for Founders), 2K $0.0504 is 80/12, 4K $0.1134 is 110/16, and 8K $0.3402 is 340/50. The resolution in the request is the one that is billed.',
+			'Google Nano Banana 3 on Replicate, fixed at 1K like Nano Banana 2 and Pro. $0.0336 is 60 credits, 9 for Founders.',
 		intent: 'image_generate',
 		credits: 60,
 		fields: {
@@ -730,18 +709,6 @@ const generationMethods = {
 				required: false,
 				default: '1:1',
 				options: ASPECT_RATIO_OPTIONS.map((value) => ({ label: value, value })),
-			},
-			resolution: {
-				label: 'Resolution',
-				type: 'select',
-				required: false,
-				default: '1K',
-				options: [
-					{ label: '1K', value: '1K' },
-					{ label: '2K', value: '2K' },
-					{ label: '4K', value: '4K' },
-					{ label: '8K', value: '8K' },
-				],
 			},
 			input_images: { label: 'Input Images', type: 'image_url_array', required: false },
 		},
