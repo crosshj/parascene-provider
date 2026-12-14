@@ -1,3 +1,4 @@
+import { createLLMHandler, listLanguageModels } from './llm.js';
 import { generationMethods } from '../config/generationMethods.js';
 import { methodHandlers } from '../lib/methodHandlers.js';
 import {
@@ -82,7 +83,10 @@ function sendJsonResponse(res, result, credits, isAsync) {
 	return res.status(httpStatus).json(result);
 }
 
+const llm = createLLMHandler();
+
 export default async function handler(req, res) {
+	const inference = /^\/api\/llm(?:[/?]|$)/.test(req.url || '');
 	if (req.method === 'GET') {
 		if (!validateAuth(req)) {
 			return res.status(401).json({
@@ -90,6 +94,8 @@ export default async function handler(req, res) {
 				message: 'Valid API key required. Use Authorization: Bearer <key>',
 			});
 		}
+
+		if (inference) return llm(req, res);
 
 		// Return mock items for advanced_generate UI (test fixture in place)
 		const url = new URL(req.url || '', `http://${req.headers.host || 'localhost'}`);
@@ -101,6 +107,7 @@ export default async function handler(req, res) {
 			status: 'operational',
 			last_check_at: new Date().toISOString(),
 			methods: generationMethods,
+			languageModels: await listLanguageModels().catch(() => []),
 		};
 		return res.status(200).json(capabilities);
 	}
@@ -112,6 +119,8 @@ export default async function handler(req, res) {
 				message: 'Valid API key required. Use Authorization: Bearer <key>',
 			});
 		}
+
+		if (inference) return llm(req, res);
 
 		try {
 			let body;

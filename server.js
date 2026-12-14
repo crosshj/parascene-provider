@@ -66,7 +66,8 @@ const server = http.createServer(async (req, res) => {
 			res.end('ok\n');
 			return;
 		}
-		if (path !== '/api' && path !== '/api/') {
+		const isLLM = path === '/api/llm' || path.startsWith('/api/llm/');
+		if (!isLLM && path !== '/api' && path !== '/api/') {
 			res.status(404).json({ error: 'Not found' });
 			return;
 		}

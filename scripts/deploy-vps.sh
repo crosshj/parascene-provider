@@ -137,6 +137,7 @@ if [[ "${1:-}" == "remote" ]]; then
 		--name "$CONTAINER_NAME" \
 		--restart unless-stopped \
 		--env-file "$APP_DIR/.env" \
+		--volume parascene-agent-predictions:/var/lib/parascene-agent \
 		--env PORT=3010 \
 		--publish "127.0.0.1:${HOST_PORT}:3010" \
 		"$IMAGE_TAG"
