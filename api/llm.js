@@ -3,15 +3,16 @@ import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import Replicate from 'replicate';
 
-const families = [
-	['openai', ['gpt-oss-120b'], ['Low', 'Medium', 'High'], 'Medium'],
-	['openai', ['gpt-5.6-luna', 'gpt-5.6-terra', 'gpt-5.6-sol'], ['None', 'Low', 'Medium', 'High', 'Xhigh'], 'Medium'],
-	['anthropic', ['claude-sonnet-5', 'claude-opus-5.5'], ['Low', 'Medium', 'High', 'Xhigh', 'Max'], 'High'],
-	['google', ['gemini-3.5-flash'], ['None', 'Low', 'High'], 'Low'],
+const models = [
+	{ id: "gpt-oss-20b", owner: "openai", label: "GPT-OSS 20B", efforts: ["Default"], defaultEffort: "Default" },
+	{ id: "gpt-5.6-luna", owner: "openai", label: "GPT-5.6 Luna", efforts: ["None", "Low", "Medium", "High", "Xhigh"], defaultEffort: "Medium" },
+	{ id: "gemma-4-31b-it", owner: "lucataco", label: "Gemma 4 31B", efforts: ["Default"], defaultEffort: "Default" },
+	{ id: "qwen3-32b", owner: "prunaai", label: "Qwen3 32B", efforts: ["Off", "On"], defaultEffort: "On" },
+	{ id: "gpt-oss-120b", owner: "openai", label: "GPT-OSS 120B", efforts: ["Default"], defaultEffort: "Default" },
+	{ id: "gpt-5.6-terra", owner: "openai", label: "GPT-5.6 Terra", efforts: ["None", "Low", "Medium", "High", "Xhigh"], defaultEffort: "Medium" },
+	{ id: "gemini-3-pro", owner: "google", label: "Gemini 3 Pro", efforts: ["None", "Low", "High"], defaultEffort: "None" },
+	{ id: "gpt-5.6-sol", owner: "openai", label: "GPT-5.6 Sol", efforts: ["None", "Low", "Medium", "High", "Xhigh"], defaultEffort: "High" },
 ];
-const labels = ['GPT-OSS 120B','GPT-5.6 Luna','GPT-5.6 Terra','GPT-5.6 Sol','Claude Sonnet 5','Claude Opus 5.5','Gemini 3.5 Flash'];
-const models = families.flatMap(([owner, ids, efforts, defaultEffort]) =>
-	ids.map(id => ({ id, owner, efforts, defaultEffort }))).map((model, i) => ({ ...model, label: labels[i] }));
 const hash = s => createHash('sha256').update(s).digest('hex');
 const fail = (status, message) => { throw Object.assign(new Error(message), { httpStatus: status }); };
 const cache = new Map();
@@ -23,15 +24,16 @@ export async function discover(api, model, timeout = 15000) {
 	const schema = info.latest_version?.openapi_schema?.components?.schemas;
 	const fields = schema?.Input?.properties;
 	if (!fields || (!fields.prompt && !fields.messages)) fail(503, 'Unavailable model schema');
-	const effortKey = ['reasoning_effort','thinking_level','effort'].find(k => fields[k]);
-	const imageKey = ['image_input','images','image'].find(k => fields[k]);
-	const systemKey = ['system_prompt','system_instruction','system'].find(k => fields[k]);
-	const field = fields[effortKey];
-	const options = field?.enum || schema[field?.allOf?.[0]?.$ref?.split('/').at(-1)]?.enum;
-	const efforts = effortKey ? model.efforts.filter(v => !options || options.includes(v.toLowerCase())) : ['Default'];
-	if (!efforts.length) fail(503, 'Unsupported effort');
+	const effortKey = ["reasoning_effort","thinking_level","effort"].find(k => fields[k]);
+	const thinkingKey = fields.enable_thinking ? "enable_thinking" : null;
+	const imageKey = ["image_input","images","image"].find(k => fields[k]);
+	const systemKey = ["system_prompt","system_instruction","system"].find(k => fields[k]);
+	const field = fields[effortKey || thinkingKey];
+	const options = field?.enum || schema[field?.allOf?.[0]?.$ref?.split("/").at(-1)]?.enum;
+	const efforts = effortKey || thinkingKey ? model.efforts.filter(v => !options || options.includes(v.toLowerCase())) : ["Default"];
+	if (!efforts.length) fail(503, "Unsupported effort");
 	const value = { ...model, efforts, defaultEffort: efforts.includes(model.defaultEffort) ? model.defaultEffort : efforts[0],
-		maxImages: imageKey ? 1 : 0, fields, effortKey, imageKey, systemKey };
+		maxImages: imageKey ? 1 : 0, fields, effortKey, thinkingKey, imageKey, systemKey };
 	cache.set(model.id, { value, expires: Date.now() + 600000 });
 	return value;
 }
@@ -54,7 +56,7 @@ export async function listLanguageModels(api = replicateClient()) {
 }
 
 export function makeInput(model, { messages, system, effort, images = [] }) {
-	const { fields, effortKey, systemKey, imageKey } = model;
+	const { fields, effortKey, thinkingKey, systemKey, imageKey } = model;
 	if (!Array.isArray(messages) || !messages.length || messages.at(-1)?.role !== 'user' ||
 		messages.some(m => !['assistant','user'].includes(m?.role) || typeof m.content !== 'string') ||
 		!model.efforts.includes(effort) || typeof system !== 'string' || !Array.isArray(images) ||
@@ -72,6 +74,7 @@ export function makeInput(model, { messages, system, effort, images = [] }) {
 	}
 	if (images.length) input[imageKey] = fields[imageKey].type === 'array' ? images : images[0];
 	if (effortKey) input[effortKey] = effort.toLowerCase();
+	else if (thinkingKey) input[thinkingKey] = effort !== "Off";
 	for (const key of ['max_completion_tokens','max_output_tokens','max_tokens','max_new_tokens']) {
 		if (fields[key]) { input[key] = Math.min(8192, fields[key].maximum || 8192); break; }
 	}
