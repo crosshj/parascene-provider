@@ -92,3 +92,13 @@ test('reject truncated answers and invalid input, attach image only to final tur
 	expect(turns[1].content).toBe('Hi');
 	expect(turns.at(-1).content[1].image_url.url).toBe(img);
 });
+
+test('each model accepts its image count and rejects one extra', async () => {
+	for (const {id, defaultEffort, maxImages} of await listLanguageModels('fixture')) {
+		const images = Array(maxImages).fill('data:image/jpeg;base64,YQ==');
+		const payload = {...input, model:id, effort:defaultEffort, images};
+		expect(makeInput(payload).messages.at(-1).content).toHaveLength(maxImages + 1);
+		images.push(images[0]);
+		expect(() => makeInput(payload)).toThrow();
+	}
+});

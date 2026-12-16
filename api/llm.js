@@ -3,16 +3,16 @@ import { mkdir, writeFile, access } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const models = [
-	['nvidia/nemotron-3.5-super-vl:free', 'Nemotron 3.5 Super VL · Free', ['None']],
-	['z-ai/glm-5.3-flash', 'GLM 5.3 Flash', ['Default']],
-	['deepseek/deepseek-v4.1-flash-1214', 'DeepSeek V4.1 Flash', ['Default']],
-	['openai/gpt-6.2-sol', 'GPT-6.2 Sol', ['Low', 'Medium', 'High']],
-	['google/gemini-4-carbon', 'Gemini 4 Carbon', ['Default', 'High']],
-	['anthropic/claude-opus-5.5', 'Claude Opus 5.5', ['Low', 'Medium', 'High']],
-	['openai/gpt-6.3-astra', 'GPT-6.3 Astra', ['Low', 'Medium', 'High']],
-].map(([route, label, efforts]) => ({
+	['nvidia/nemotron-3.5-super-vl:free', 'Nemotron 3.5 Super VL · Free', ['None'], 8],
+	['z-ai/glm-5.3-flash', 'GLM 5.3 Flash', ['Default'], 600],
+	['deepseek/deepseek-v4.1-flash-1214', 'DeepSeek V4.1 Flash', ['Default'], 600],
+	['openai/gpt-6.2-sol', 'GPT-6.2 Sol', ['Low', 'Medium', 'High'], 1500],
+	['google/gemini-4-carbon', 'Gemini 4 Carbon', ['Default', 'High'], 3000],
+	['anthropic/claude-opus-5.5', 'Claude Opus 5.5', ['Low', 'Medium', 'High'], 600],
+	['openai/gpt-6.3-astra', 'GPT-6.3 Astra', ['Low', 'Medium', 'High'], 1500],
+].map(([route, label, efforts, maxImages]) => ({
 	route, id: route.split('/')[1].split(':')[0], label, efforts,
-	defaultEffort: efforts[0], maxImages: 1, history: 'messages',
+	defaultEffort: efforts[0], maxImages, history: 'messages',
 }));
 
 export async function listLanguageModels(key = process.env.OPENROUTER_API_KEY) {
