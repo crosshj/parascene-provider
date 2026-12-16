@@ -1,91 +1,94 @@
 import { jest } from '@jest/globals';
-import Replicate from 'replicate';
 import handler from '../api/index.js';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { createLLMHandler, makeInput, normalize } from '../api/llm.js';
+import { createLLMHandler, listLanguageModels, makeInput } from '../api/llm.js';
 
-async function capabilities() {
-	const res = { status(code) { this.code = code; return this; }, json(body) { this.body = body; } };
-	const previous = process.env.PARASCENE_API_KEY;
-	try {
-		process.env.PARASCENE_API_KEY = 'fixture';
-		await handler({ method:'GET', url:'/api', headers:{ authorization:'Bearer fixture' } }, res);
-	} finally {
-		if (previous === undefined) delete process.env.PARASCENE_API_KEY;
-		else process.env.PARASCENE_API_KEY = previous;
-	}
-	expect(res.code).toBe(200);
-	expect(res.body.status).toBe('operational');
-	expect(Object.keys(res.body.methods).length).toBeGreaterThan(0);
-	return res.body.languageModels;
+const input = { model:'deepseek-v4.1-flash-1214', effort:'Default', system:'help',
+	messages:[{role:'user',content:'Hi'},{role:'assistant',content:'Hello'},{role:'user',content:'Next'}] };
+
+async function fixture(request) {
+	const directory = await mkdtemp(join(tmpdir(),'inference-'));
+	const llm = createLLMHandler({directory,request,getKey:()=> 'fixture'});
+	return async (method,suffix='',body,env='beta') => {
+		const res = {code:200,setHeader(){},status(code){this.code=code; return this;},json(value){this.value=value;}};
+		await llm({method,url:'/api/llm'+suffix,body,headers:{'x-agent-environment':env}},res);
+		return res;
+	};
 }
 
-test('media discovery stays available during a Replicate outage', async () => {
-	const spy = jest.spyOn(Replicate.prototype, 'request').mockRejectedValue(new Error('unavailable'));
-	try {
-		expect(await capabilities()).toEqual([]);
-		expect(spy).toHaveBeenCalledTimes(8);
-	} finally { spy.mockRestore(); }
-});
-
-test('Agent catalog, scoped submit, replay, polling and cancellation', async () => {
-	const directory = await mkdtemp(join(tmpdir(),'inference-'));
-	const calls = [];
-	const api = {
-		models: { async get(owner,id) {
-			let fields = {};
-			if (id === "gemini-3-pro") fields = { thinking_level:{enum:["none","low","high"]},system_instruction:{},images:{type:"array"} };
-			else if (id === "qwen3-32b") fields = { enable_thinking:{type:"boolean"} };
-			else if (id === "gemma-4-31b-it") fields = { system_prompt:{},image:{type:"string"} };
-			else if (["gpt-5.6-luna","gpt-5.6-terra","gpt-5.6-sol"].includes(id)) fields = { reasoning_effort:{},messages:{type:"array"},system_prompt:{} };
-			return {latest_version:{openapi_schema:{components:{schemas:{Input:{properties:{prompt:{},...fields}}}}}}};
-		} },
-		predictions: {
-			async create(args) { calls.push(args); return {id:'internal'}; },
-			async get(id) { expect(id).toBe('internal'); return {status:'succeeded',output:['Hi',' there']}; },
-			async cancel() { return {status:'canceled'}; },
-		},
-	};
-	const handler = createLLMHandler({directory,apiFactory:()=>api});
-	async function invoke(method,suffix='',body,env='beta',token='test') {
-		const res = {code:200,setHeader(){},status(code){this.code=code; return this;},json(value){this.value=value;}};
-		await handler({method,url:'/api/llm'+suffix,body,headers:{authorization:'Bearer '+token,'x-agent-environment':env}},res);
-		return res;
-	}
-	const models = (await invoke('GET')).value.languageModels;
-	expect(models).toHaveLength(8);
-	expect(await capabilities()).toEqual(models);
-	for (const model of models) {
-		const payload = {key:randomUUID(),model:model.id,effort:model.defaultEffort,system:'help',
-			messages:[{role:'user',content:'Hi'},{role:'assistant',content:'Hello'},{role:'user',content:'Next'}]};
-		const result = await invoke('POST','',payload);
-		expect(result.code).toBe(202);
-		expect((await invoke('POST','',payload)).value.id).toBe(result.value.id);
-		const path = '/'+result.value.id;
-		expect((await invoke('GET',path)).value.text).toBe('Hi there');
-		expect((await invoke('GET',path,null,'prod')).code).toBe(404);
-		expect((await invoke('POST',path+'/cancel')).value.status).toBe('canceled');
-	}
-	expect(calls).toHaveLength(8);
-	expect(calls[1].input.messages[0].role).toBe('system');
-	expect(calls[3].input.enable_thinking).toBe(true);
-	expect(calls[6].input.system_instruction).toBe("help");
-	expect(calls[6].input.thinking_level).toBe("none");
-});
-test('Agent requests pass through the existing API authentication', async () => {
+test('Agent requests pass through existing API authentication', async () => {
 	for (const method of ['GET','POST']) {
 		const res = {status(value){this.code=value;return this;},json(){}};
 		await handler({method,url:'/api/llm',headers:{}},res);
 		expect(res.code).toBe(401);
 	}
 });
-test('reject unavailable effort, empty output and external image URLs', () => {
-	const model = { fields:{prompt:{}},efforts:['Low'],maxImages:1 };
-	const body = {messages:[{role:'user',content:'hi'}],system:'help',effort:'High'};
-	expect(()=>makeInput(model,body)).toThrow();
-	expect(()=>makeInput(model,{...body,effort:'Low',images:['https://example.com/image.jpg']})).toThrow();
-	expect(normalize({status:'succeeded',output:[]},'abc').status).toBe('failed');
+
+test('media discovery works when inference is unconfigured', async () => {
+	const old = process.env.PARASCENE_API_KEY;
+	const key = process.env.OPENROUTER_API_KEY;
+	try {
+		process.env.PARASCENE_API_KEY = 'fixture';
+		delete process.env.OPENROUTER_API_KEY;
+		const res = {status(){return this;},json(value){this.value=value;}};
+		await handler({method:'GET',url:'/api',headers:{authorization:'Bearer fixture'}},res);
+		expect(res.value.languageModels).toEqual([]);
+		expect(Object.keys(res.value.methods).length).toBeGreaterThan(0);
+	} finally {
+		if (old === undefined) delete process.env.PARASCENE_API_KEY;
+		else process.env.PARASCENE_API_KEY = old;
+		if (key !== undefined) process.env.OPENROUTER_API_KEY = key;
+	}
+});
+
+test('scoped submit, replay, polling and usage for every model', async () => {
+	const request = jest.fn(async () => Response.json({choices:[{finish_reason:'stop',message:{content:'Hi',reasoning:'hidden'}}],
+		usage:{cost:0.001,prompt_tokens:20,completion_tokens:10}}));
+	const invoke = await fixture(request);
+	const models = (await invoke('GET')).value.languageModels;
+	expect(models).toHaveLength(7);
+	expect(models).toEqual(await listLanguageModels('fixture'));
+	for (const model of models) {
+		const payload = {...input,key:randomUUID(),model:model.id,effort:model.defaultEffort,maxOutputTokens:2048};
+		const result = await invoke('POST','',payload);
+		expect(result.code).toBe(202);
+		expect((await invoke('POST','',payload)).value.id).toBe(result.value.id);
+		const path = '/'+result.value.id;
+		expect((await invoke('GET',path)).value).toMatchObject({status:'succeeded',text:'Hi',cost:0.001,usage:{inputTokens:20}});
+		expect((await invoke('GET',path,null,'prod')).code).toBe(404);
+		const [url,options] = request.mock.lastCall;
+		expect(url).toBe('https://openrouter.ai/api/v1/chat/completions');
+		expect(JSON.parse(options.body)).toMatchObject({max_tokens:2048,messages:[{role:'system',content:'help'},...input.messages]});
+	}
+	expect(request).toHaveBeenCalledTimes(7);
+	expect(JSON.parse(request.mock.calls[0][1].body)).toMatchObject({reasoning:{effort:'none'},provider:{max_price:{prompt:0,completion:0}}});
+});
+
+test('cancellation aborts in-flight requests', async () => {
+	let signal;
+	const invoke = await fixture((url,options)=>new Promise((resolve,reject)=>{
+		signal=options.signal;
+		signal.addEventListener('abort',()=>reject(Error('aborted')));
+	}));
+	const {value} = await invoke('POST','',{...input,key:randomUUID()});
+	expect((await invoke('POST','/'+value.id+'/cancel')).value.status).toBe('canceled');
+	expect(signal.aborted).toBe(true);
+	expect((await invoke('GET','/'+value.id)).value.status).toBe('canceled');
+});
+
+test('reject truncated answers and invalid input, attach image only to final turn', async () => {
+	const invoke = await fixture(async()=>Response.json({choices:[{finish_reason:'length',message:{content:'partial'}}]}));
+	const {value} = await invoke('POST','',{...input,key:randomUUID()});
+	await new Promise(resolve=>setImmediate(resolve));
+	expect((await invoke('GET','/'+value.id)).value.status).toBe('failed');
+	for (const extra of [{effort:'Bogus'},{model:'unknown'},{images:['https://example.com']},{maxOutputTokens:9000}]) {
+		expect(()=>makeInput({...input,...extra})).toThrow();
+	}
+	const img='data:image/jpeg;base64,YQ==';
+	const turns=makeInput({...input,images:[img]}).messages;
+	expect(turns[1].content).toBe('Hi');
+	expect(turns.at(-1).content[1].image_url.url).toBe(img);
 });
