@@ -102,3 +102,33 @@ test('each model accepts its image count and rejects one extra', async () => {
 		expect(() => makeInput(payload)).toThrow();
 	}
 });
+
+test('tool calls and private continuation replay on all routes',async()=>{
+	const tools = [{type:'function',function:{name:'list_agent_models',parameters:{type:'object',properties:{}}}}];
+	const message = {role:'assistant',content:null,reasoning_details:[{data:'private'}],
+		tool_calls:[{type:'function',id:'test',function:{name:'list_agent_models',arguments:'{}'}}]};
+	const request = jest.fn(async (_,options)=>{
+		const body = JSON.parse(options.body);
+		return Response.json({choices:[body.tool_choice === 'none' ?
+			{finish_reason:'stop',message:{content:'done'}} : {finish_reason:'tool_calls',message}]});
+	});
+	const invoke = await fixture(request);
+	for (const model of await listLanguageModels('fixture')) {
+		const payload = {...input,key:randomUUID(),model:model.id,effort:model.defaultEffort,tools};
+		const parent = (await invoke('POST','',payload)).value.id;
+		await new Promise(resolve=>setImmediate(resolve));
+		const result = (await invoke('GET','/'+parent)).value;
+		expect(result.toolCalls).toEqual([{id:'test',name:'list_agent_models',args:'{}'}]);
+		expect(JSON.stringify(result)).not.toContain('private');
+		const next = {...payload,key:randomUUID(),continuation:{parent,results:[{id:'test',content:'[]'}]}};
+		expect((await invoke('POST','',next,'prod')).code).toBe(409);
+		const reply = await invoke('POST','',next);
+		await new Promise(resolve=>setImmediate(resolve));
+		expect((await invoke('POST','',next)).value.id).toBe(reply.value.id);
+		expect((await invoke('GET','/'+reply.value.id)).value.text).toBe('done');
+		const body = JSON.parse(request.mock.lastCall[1].body);
+		expect(body.tools).toEqual(tools);
+		expect(body.messages.slice(-2)).toEqual([message,{role:'tool',tool_call_id:'test',content:'[]'}]);
+	}
+	expect(request).toHaveBeenCalledTimes(14);
+});

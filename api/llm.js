@@ -23,7 +23,7 @@ function fail(httpStatus, message) {
 	throw Object.assign(new Error(message), { httpStatus });
 }
 
-export function makeInput({ model, messages, system, effort, images = [], maxOutputTokens = 8192 }) {
+export function makeInput({ model, messages, system, effort, images = [], maxOutputTokens = 8192, tools, continuation }, prior) {
 	const target = models.find(m => m.id === model);
 	if (!target || !target.efforts.includes(effort) || typeof system !== 'string' ||
 		!Number.isInteger(maxOutputTokens) || maxOutputTokens < 1 || maxOutputTokens > 8192 ||
@@ -43,11 +43,29 @@ export function makeInput({ model, messages, system, effort, images = [], maxOut
 	const provider = { require_parameters: true };
 	if (target.route.endsWith(':free')) provider.max_price = { prompt: 0, completion: 0 };
 	const input = { model: target.route, messages: turns, max_tokens: maxOutputTokens, provider };
+	if (tools !== undefined) {
+		if (!Array.isArray(tools) || !tools.length || tools.length > 8 ||
+			tools.some(t => t?.type !== 'function' || !/^[a-z_]{1,64}$/.test(t.function?.name || '') ||
+				t.function?.parameters?.type !== 'object')) fail(400, 'Invalid tools');
+		input.tools = tools;
+	}
+	if (continuation) {
+		const results = continuation.results;
+		if (!prior || prior.model !== model || !tools || !Array.isArray(results) ||
+			results.length !== prior.message.tool_calls.length ||
+			results.some((r,i) => r?.id !== prior.message.tool_calls[i].id || typeof r.content !== 'string')) {
+			fail(400, 'Invalid tool continuation');
+		}
+		turns.push(prior.message, ...results.map(({id,content}) => ({role:'tool',tool_call_id:id,content})));
+		const image = tools.find(t=>t.function.name==='generate_image');
+		if (continuation.allowImage === true && image) input.tools = [image];
+		else input.tool_choice = 'none';
+	}
 	if (effort !== 'Default') input.reasoning = { effort: effort.toLowerCase() };
 	return input;
 }
 
-async function complete(input, key, signal, request) {
+async function complete(input, key, signal, request, job) {
 	const response = await request('https://openrouter.ai/api/v1/chat/completions', {
 		method: 'POST', redirect: 'error', signal,
 		headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
@@ -62,6 +80,16 @@ async function complete(input, key, signal, request) {
 			reasoningTokens: usage?.completion_tokens_details?.reasoning_tokens },
 		cost: Number.isFinite(usage?.cost) ? usage.cost : undefined,
 	};
+	const calls = choice?.message?.tool_calls;
+	if (choice?.finish_reason === 'tool_calls' && input.tools && !input.tool_choice &&
+		Array.isArray(calls) && calls.length && calls.length <= 8 && new Set(calls.map(c=>c?.id)).size === calls.length &&
+		calls.every(c => c?.type === 'function' && typeof c.id === 'string' && c.id && c.id.length <= 256 &&
+			typeof c.function?.name === 'string' && typeof c.function.arguments === 'string' && c.function.arguments.length <= 4096)) {
+		// Preserve signed reasoning for continuation only, never expose it in polling responses.
+		job.message = { role:'assistant', content:text || null, tool_calls:calls,
+			reasoning_details:choice.message.reasoning_details };
+		return { status:'succeeded', toolCalls:calls.map(c=>({id:c.id,name:c.function.name,args:c.function.arguments})), ...metrics };
+	}
 	if (choice?.finish_reason !== 'stop' || typeof text !== 'string' || !text.trim()) {
 		return { status: 'failed', ...metrics };
 	}
@@ -91,7 +119,10 @@ export function createLLMHandler({ directory = '/var/lib/parascene-agent', reque
 			const id = submit ? createHash('sha256').update(env + ':' + req.body.key).digest('hex') : match[1];
 			const file = join(directory, env + '-' + id);
 			if (submit) {
-				const input = makeInput(req.body);
+				const parent = req.body.continuation?.parent;
+				const prior = parent && jobs.get(join(directory, env + '-' + parent));
+				if (req.body.continuation && (!/^[a-f0-9]{64}$/.test(parent) || !prior?.message)) fail(409, 'Continuation unavailable');
+				const input = makeInput(req.body,prior);
 				await mkdir(directory, { recursive: true, mode: 0o700 });
 				const reserved = await writeFile(file, '', { flag: 'wx', mode: 0o600 }).then(() => true, error => {
 					if (error.code !== 'EEXIST') throw error;
@@ -99,11 +130,11 @@ export function createLLMHandler({ directory = '/var/lib/parascene-agent', reque
 				});
 				if (reserved) {
 					const controller = new AbortController();
-					const job = { controller, result: { status: 'processing' } };
+					const job = { model:req.body.model, controller, result: { status: 'processing' } };
 					jobs.set(file, job);
 					setTimeout(() => jobs.delete(file), 20 * 60000).unref();
 					const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12 * 60000)]);
-					complete(input, key, signal, request).catch(() => ({ status: 'failed' })).then(result => {
+					complete(input, key, signal, request, job).catch(() => ({ status: 'failed' })).then(result => {
 						if (!controller.signal.aborted) job.result = result;
 					});
 					return res.status(202).json({ id, status: 'processing' });
