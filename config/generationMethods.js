@@ -148,6 +148,11 @@ const replicateModels = [
 		hint: 'Supports multiple image inputs.'
 	},
 	{
+		label: 'ByteDance Seedream 4.5',
+		value: 'bytedance/seedream-4.5',
+		hint: 'Supports multiple image inputs.'
+	},
+	{
 		label: 'PrunaAI Z-Image Turbo',
 		value: 'prunaai/z-image-turbo',
 		hint: 'No input image support.',

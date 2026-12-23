@@ -187,6 +187,13 @@ const modelArgsAdapters = {
 		"sequential_image_generation": "disabled",
 		// no support for disable_safety_checker
 	}),
+	'bytedance/seedream-4.5': (args) => xfrm.arrNamed('image_input')({
+		...args,
+		"size": "2K", // smallest offered; 4.5 has no 1K
+		"max_images": 1,
+		"sequential_image_generation": "disabled",
+		disable_safety_checker: true,
+	}),
 	'prunaai/p-image-edit': (args) => xfrm.arrNamed('images')({
 		...args,
 		turbo: true,
