@@ -95,26 +95,21 @@ export async function retroDiffusion(prompt, options = {}) {
 }
 
 /**
- * Generate image via Retro Diffusion with common args (prompt/text, width, height).
- * Calls RD with the user-requested size, then nearest-neighbor upscales to 1024×1024.
+ * Generate image via Retro Diffusion with common args (prompt/text).
+ * Calls RD at its fixed small size, then nearest-neighbor upscales to 1024×1024.
  *
  * @param {object} [args]
  * @param {string} [args.prompt]
  * @param {string} [args.text]
- * @param {number} [args.width]
- * @param {number} [args.height]
  * @returns {Promise<{ buffer: Buffer; width: number; height: number; prompt: string; color: string; [key: string]: unknown }>}
  */
 export async function generateRetroDiffusionImage(args = {}) {
 	const prompt = (args.prompt || args.text || '').trim();
 	if (!prompt) throw new Error('prompt or text is required');
 
-	const requestedWidth = args.width ?? DEFAULT_WIDTH;
-	const requestedHeight = args.height ?? DEFAULT_HEIGHT;
-
 	const result = await retroDiffusion(prompt, {
-		width: requestedWidth,
-		height: requestedHeight,
+		width: DEFAULT_WIDTH,
+		height: DEFAULT_HEIGHT,
 	});
 
 	let buffer = result.buffer;

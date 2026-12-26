@@ -157,7 +157,9 @@ export default async function handler(req, res) {
 			}
 
 			const methodDef = generationMethods[body.method];
-			let args = body.args || {};
+			// Callers send an aspect ratio, never pixels. Each generator turns the
+			// ratio into the size its own API needs.
+			const { width: _width, height: _height, ...args } = body.args || {};
 
 			const isAsyncRequested = body.async === true;
 			const isAsyncCapable = methodDef.async === true;

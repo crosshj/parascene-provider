@@ -140,14 +140,12 @@ export async function pixelLab(prompt, options = {}) {
 
 /**
  * Generate image via PixelLab (Pixflux or Bitforge) with common args.
- * Calls PixelLab with the user-requested size, then nearest-neighbor upscales to 1024×1024.
+ * Calls PixelLab at its fixed small size, then nearest-neighbor upscales to 1024×1024.
  *
  * @param {object} [args]
  * @param {string} [args.prompt]
  * @param {string} [args.text]
  * @param {'pixflux'|'bitforge'} [args.model]
- * @param {number} [args.width]
- * @param {number} [args.height]
  * @param {boolean} [args.no_background]
  * @returns {Promise<{ buffer: Buffer; width: number; height: number; prompt: string; color: string; [key: string]: unknown }>}
  */
@@ -155,13 +153,10 @@ export async function generatePixelLabImage(args = {}) {
 	const prompt = (args.prompt || args.text || '').trim();
 	if (!prompt) throw new Error('prompt or text is required');
 
-	const requestedWidth = args.width ?? DEFAULT_WIDTH;
-	const requestedHeight = args.height ?? DEFAULT_HEIGHT;
-
 	const result = await pixelLab(prompt, {
 		model: args.model,
-		width: requestedWidth,
-		height: requestedHeight,
+		width: DEFAULT_WIDTH,
+		height: DEFAULT_HEIGHT,
 		no_background: args.no_background,
 		style_guidance_scale: args.style_guidance_scale,
 		style_strength: args.style_strength,
